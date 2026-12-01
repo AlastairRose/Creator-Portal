@@ -28,7 +28,9 @@ async function getCreatorVideoCalls(creatorId: string, now: number): Promise<Vid
     .from("video_call_requests")
     .select(VIDEO_CALL_COLUMNS)
     .eq("creator_id", creatorId)
-    .gte("created_at", new Date(now - VIDEO_CALL_HISTORY_DAYS * 24 * 3600e3).toISOString())
+    // Recent requests, plus any call still open however old it is, so a paid
+    // call can always be marked complete (otherwise the reminders never stop).
+    .or(`created_at.gte.${new Date(now - VIDEO_CALL_HISTORY_DAYS * 24 * 3600e3).toISOString()},status.in.(accepted,ready)`)
     .order("created_at", { ascending: false })
     .limit(100);
   if (error) {
