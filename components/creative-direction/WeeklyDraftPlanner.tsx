@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
 import {
+  carryOverReels,
   createDraftReel,
   createDraftReelLenient,
   deleteContentWeek,
@@ -10,8 +11,10 @@ import {
   ensureDraftWeek,
   moveWeekToCreator,
   publishContentWeek,
+  loadUnfinishedReels,
   updateDraftReel,
   type ReelDraftFields,
+  type UnfinishedReel,
 } from "@/lib/actions/creative-direction";
 import { pushRdIdeaToWeek } from "@/lib/actions/rd-ideas";
 import { pushIdeaToWeek } from "@/lib/actions/ideas";
@@ -264,7 +267,7 @@ function AddReelFlow({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [stage, setStage] = useState<null | "menu" | "pick-rd" | "pick-ideas" | "confirm">(null);
+  const [stage, setStage] = useState<null | "menu" | "pick-rd" | "pick-ideas" | "confirm" | "carry-over">(null);
   const [source, setSource] = useState<"new" | "rd" | "ideas">("new");
   const [fields, setFields] = useState<ReelDraftFields>(EMPTY_FIELDS);
   const [error, setError] = useState<string | null>(null);
@@ -357,8 +360,28 @@ function AddReelFlow({
               <span className="font-medium">Add from Ideas</span>
               <p className="mt-0.5 text-xs text-muted">Pick a saved idea and add it to this week</p>
             </button>
+            <button
+              type="button"
+              onClick={() => setStage("carry-over")}
+              className="rounded-md border border-border px-4 py-3 text-left text-sm hover:bg-surface-raised"
+            >
+              <span className="font-medium">Carry over unfinished reels</span>
+              <p className="mt-0.5 text-xs text-muted">Add reels she didn&apos;t film in earlier weeks to this week</p>
+            </button>
           </div>
         </Modal>
+      )}
+
+      {stage === "carry-over" && (
+        <CarryOverModal
+          creatorId={selectedCreatorId}
+          weekStartDate={weekStartDate}
+          onClose={() => setStage(null)}
+          onDone={() => {
+            setStage(null);
+            router.refresh();
+          }}
+        />
       )}
 
       {(stage === "pick-rd" || stage === "pick-ideas") && (
@@ -825,5 +848,109 @@ function MoveWeekButton({
         </Modal>
       )}
     </>
+  );
+}
+
+// Reels from her earlier weeks she didn't film (still planned, or "unable to
+// record"), to copy into this week. All ticked to start with.
+function CarryOverModal({
+  creatorId,
+  weekStartDate,
+  onClose,
+  onDone,
+}: {
+  creatorId: string;
+  weekStartDate: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [reels, setReels] = useState<UnfinishedReel[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    let active = true;
+    loadUnfinishedReels(creatorId, weekStartDate).then((result) => {
+      if (!active) return;
+      setError(result.error);
+      setReels(result.reels);
+      setPicked(new Set(result.reels.map((r) => r.id)));
+    });
+    return () => {
+      active = false;
+    };
+  }, [creatorId, weekStartDate]);
+
+  function toggle(id: string) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function add() {
+    const ids = (reels ?? []).filter((r) => picked.has(r.id)).map((r) => r.id);
+    startTransition(async () => {
+      const result = await carryOverReels(ids, creatorId, weekStartDate);
+      if (result.error) setError(result.error);
+      else onDone();
+    });
+  }
+
+  const weekLabel = (d: string) =>
+    new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+  return (
+    <Modal title="Carry over unfinished reels" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        {reels === null ? (
+          <p className="text-sm text-muted">Loading…</p>
+        ) : reels.length === 0 ? (
+          <p className="text-sm text-muted">No unfinished reels in her earlier weeks. Everything was filmed or already carried over.</p>
+        ) : (
+          <>
+            <p className="text-xs text-muted">
+              Reels from her earlier weeks that were never filmed. Ticked reels are copied into this week as new reels,
+              and won&apos;t be offered again.
+            </p>
+            <ul className="flex max-h-[50vh] flex-col gap-1.5 overflow-y-auto">
+              {reels.map((r) => (
+                <li key={r.id}>
+                  <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border px-3 py-2 text-sm hover:bg-surface-raised">
+                    <input type="checkbox" checked={picked.has(r.id)} onChange={() => toggle(r.id)} className="mt-0.5" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{r.name}</span>
+                      <span className="block text-xs text-muted">
+                        Week of {weekLabel(r.week_start_date)} ·{" "}
+                        {r.status === "unable_to_record" ? `Unable to record${r.status_reason ? `: ${r.status_reason}` : ""}` : "Not filmed"}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-md px-3 py-2 text-sm text-muted hover:text-foreground">
+            Cancel
+          </button>
+          {reels && reels.length > 0 && (
+            <button
+              type="button"
+              disabled={isPending || picked.size === 0}
+              onClick={add}
+              className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+            >
+              {isPending ? "Adding…" : `Add ${picked.size} to this week`}
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
   );
 }

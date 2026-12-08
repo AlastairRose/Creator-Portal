@@ -396,3 +396,118 @@ async function createWeekDriveFolderIfMissing(contentWeekId: string) {
   const { error } = await supabase.from("content_weeks").update({ drive_link: driveLink }).eq("id", contentWeekId);
   if (error) throw new Error(error.message);
 }
+
+// ---------------------------------------------------------------------------
+// Carrying over reels a creator didn't film from earlier weeks.
+
+export type UnfinishedReel = {
+  id: string;
+  name: string;
+  status: "planned" | "unable_to_record";
+  status_reason: string | null;
+  week_start_date: string;
+};
+
+const REEL_CONTENT_COLUMNS =
+  "name, idea, inspo_link, required_shots, hook, outfit, location, filming_style, editing_notes, posting_notes, vertical";
+
+// Reels from her earlier published weeks that were never filmed (still
+// "planned", or marked "unable to record") and haven't been carried over yet.
+export async function loadUnfinishedReels(
+  creatorId: string,
+  weekStartDate: string
+): Promise<{ error: string | null; reels: UnfinishedReel[] }> {
+  try {
+    await requireStaff();
+    const supabase = await createClient();
+    const { data: weeks, error: weeksError } = await supabase
+      .from("content_weeks")
+      .select("id, week_start_date")
+      .eq("creator_id", creatorId)
+      .eq("status", "published")
+      .lt("week_start_date", weekStartDate);
+    if (weeksError) return { error: weeksError.message, reels: [] };
+    if (!weeks?.length) return { error: null, reels: [] };
+    const weekDate = new Map(weeks.map((w) => [w.id as string, w.week_start_date as string]));
+
+    const { data, error } = await supabase
+      .from("reels")
+      .select("id, name, status, status_reason, content_week_id, sort_order")
+      .in("content_week_id", [...weekDate.keys()])
+      .in("status", ["planned", "unable_to_record"])
+      .is("reused_in_week_id", null);
+    if (error) return { error: error.message, reels: [] };
+
+    const reels = (data ?? [])
+      .map((r) => ({
+        id: r.id as string,
+        name: r.name as string,
+        status: r.status as UnfinishedReel["status"],
+        status_reason: (r.status_reason as string | null) ?? null,
+        week_start_date: weekDate.get(r.content_week_id as string) ?? "",
+        sort_order: r.sort_order as number,
+      }))
+      .sort((a, b) => b.week_start_date.localeCompare(a.week_start_date) || a.sort_order - b.sort_order)
+      .map((r) => ({ id: r.id, name: r.name, status: r.status, status_reason: r.status_reason, week_start_date: r.week_start_date }));
+    return { error: null, reels };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't load unfinished reels.", reels: [] };
+  }
+}
+
+// Copies the chosen reels into this week as new, planned reels, and marks the
+// originals as carried over so they aren't offered again.
+export async function carryOverReels(
+  reelIds: string[],
+  creatorId: string,
+  weekStartDate: string
+): Promise<{ error: string | null; added: number }> {
+  try {
+    await requireStaff();
+    if (reelIds.length === 0) return { error: "Pick at least one reel.", added: 0 };
+    const supabase = await createClient();
+    const weekId = await ensureDraftWeek(creatorId, weekStartDate);
+
+    const { data: originals, error: readError } = await supabase
+      .from("reels")
+      .select(`id, creator_id, reused_in_week_id, ${REEL_CONTENT_COLUMNS}`)
+      .in("id", reelIds);
+    if (readError) return { error: readError.message, added: 0 };
+    const toCopy = (originals ?? []).filter((r) => r.creator_id === creatorId && !r.reused_in_week_id);
+    if (toCopy.length === 0) return { error: "Those reels have already been carried over.", added: 0 };
+
+    const { data: last } = await supabase
+      .from("reels")
+      .select("sort_order")
+      .eq("content_week_id", weekId)
+      .order("sort_order", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    let order = ((last?.sort_order as number | undefined) ?? -1) + 1;
+    // Keep them in the order they were picked.
+    toCopy.sort((a, b) => reelIds.indexOf(a.id as string) - reelIds.indexOf(b.id as string));
+
+    const { error: insertError } = await supabase.from("reels").insert(
+      toCopy.map((r) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { id, creator_id, reused_in_week_id, ...content } = r;
+        return { ...content, content_week_id: weekId, creator_id: creatorId, sort_order: order++ };
+      })
+    );
+    if (insertError) return { error: insertError.message, added: 0 };
+
+    const { error: markError } = await supabase
+      .from("reels")
+      .update({ reused_in_week_id: weekId })
+      .in("id", toCopy.map((r) => r.id as string));
+    if (markError) console.error("Couldn't mark carried-over reels:", markError.message);
+
+    revalidatePath("/creative-direction");
+    revalidatePath("/planner");
+    revalidatePath("/reels-to-film");
+    revalidatePath("/");
+    return { error: null, added: toCopy.length };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't carry those reels over.", added: 0 };
+  }
+}
