@@ -85,6 +85,9 @@ export type Reel = {
   status_reason: string | null;
   flagged_for_reuse: boolean;
   reused_in_week_id: string | null;
+  brand_id: string | null;
+  // Joined in by getReelsForWeek so the plan can show which page a reel is for.
+  brand?: { name: string } | null;
   sort_order: number;
   created_at: string;
   updated_at: string;
@@ -274,6 +277,7 @@ export type RdIdea = {
   posting_notes: string | null;
   vertical: string | null;
   suitable_creator_ids: string[];
+  brand_id: string | null;
   added_by: string | null;
   created_at: string;
   updated_at: string;
@@ -415,6 +419,56 @@ export type Sop = {
   document_path: string | null; // storage object path in the 'sop-documents' bucket
   document_filename: string | null;
   video_link: string | null;
+  added_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// A creator can run several pages with different directions (e.g. Lola:
+// itslola_gxo and awildlola). Each brand has its own Hook and Music library.
+export type CreatorBrand = {
+  id: string;
+  creator_id: string;
+  name: string;
+  direction: string | null;
+  archived: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type HookKind = "text" | "visual" | "spoken";
+export const HOOK_KINDS: HookKind[] = ["text", "visual", "spoken"];
+export const HOOK_KIND_LABELS: Record<HookKind, string> = {
+  text: "On-screen text",
+  visual: "Visual",
+  spoken: "Spoken",
+};
+
+export type BrandHook = {
+  id: string;
+  brand_id: string;
+  kind: HookKind;
+  content: string;
+  notes: string | null;
+  example_link: string | null;
+  tags: string[];
+  times_used: number;
+  added_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type BrandTrack = {
+  id: string;
+  brand_id: string;
+  title: string | null;
+  artist: string | null;
+  link: string | null;
+  vibe: string | null;
+  trending: boolean;
+  notes: string | null;
+  times_used: number;
   added_by: string | null;
   created_at: string;
   updated_at: string;

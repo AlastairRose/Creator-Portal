@@ -4,6 +4,9 @@ import { listRecentWeeks } from "@/lib/weeks";
 import type {
   ContentWeek,
   Creator,
+  CreatorBrand,
+  BrandHook,
+  BrandTrack,
   CreatorDriveLinks,
   CreatorPlan,
   CreatorSocialAccount,
@@ -100,7 +103,7 @@ export async function getReelsForWeek(contentWeekId: string): Promise<Reel[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("reels")
-    .select("*")
+    .select("*, brand:creator_brands(name)")
     .eq("content_week_id", contentWeekId)
     .order("sort_order", { ascending: true });
   if (error) throw new Error(error.message);
@@ -115,6 +118,39 @@ export async function getRdIdeas(): Promise<RdIdea[]> {
     .order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
   return data as RdIdea[];
+}
+
+export async function getBrands(): Promise<CreatorBrand[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("creator_brands")
+    .select("*")
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return data as CreatorBrand[];
+}
+
+export async function getBrandHooks(brandId: string): Promise<BrandHook[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("brand_hooks")
+    .select("*")
+    .eq("brand_id", brandId)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return data as BrandHook[];
+}
+
+export async function getBrandTracks(brandId: string): Promise<BrandTrack[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("brand_music")
+    .select("*")
+    .eq("brand_id", brandId)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return data as BrandTrack[];
 }
 
 export async function getIdeas(): Promise<Idea[]> {

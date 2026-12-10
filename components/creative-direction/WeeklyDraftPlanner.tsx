@@ -23,7 +23,8 @@ import { getMissingReelFields } from "@/lib/reels";
 import WeekPicker from "@/components/shared/WeekPicker";
 import ReelFieldsForm from "@/components/shared/ReelFieldsForm";
 import Modal from "@/components/shared/Modal";
-import type { ContentWeek, Creator, Idea, RdIdea, Reel } from "@/lib/types";
+import type { ContentWeek, Creator, CreatorBrand, Idea, RdIdea, Reel } from "@/lib/types";
+import BrandTag from "@/components/shared/BrandTag";
 
 // Persists an in-progress "New Reel" draft to localStorage, scoped per
 // creator+week, so accidentally closing the modal or navigating away and
@@ -91,9 +92,11 @@ type LibraryItem = {
   posting_notes: string | null;
   vertical: string | null;
   suitable_creator_ids: string[];
+  brand_id?: string | null;
 };
 
-function toReelDraftFields(item: LibraryItem): ReelDraftFields {
+// Keeps an R&D idea's brand only when it's one of this creator's pages.
+function toReelDraftFields(item: LibraryItem, creatorBrands: CreatorBrand[] = []): ReelDraftFields {
   return {
     name: item.name,
     idea: item.idea ?? "",
@@ -106,6 +109,7 @@ function toReelDraftFields(item: LibraryItem): ReelDraftFields {
     editing_notes: item.editing_notes,
     posting_notes: item.posting_notes,
     vertical: item.vertical,
+    brand_id: item.brand_id && creatorBrands.some((b) => b.id === item.brand_id) ? item.brand_id : null,
   };
 }
 
@@ -118,6 +122,7 @@ export default function WeeklyDraftPlanner({
   rdIdeas,
   ideas,
   creators,
+  brands,
 }: {
   selectedCreatorId: string | null;
   weekStartDate: string;
@@ -127,9 +132,11 @@ export default function WeeklyDraftPlanner({
   rdIdeas: RdIdea[];
   ideas: Idea[];
   creators: Creator[];
+  brands: CreatorBrand[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const creatorBrands = brands.filter((b) => b.creator_id === selectedCreatorId);
 
   function navigate(params: { week?: string }) {
     const url = new URL(window.location.href);
@@ -221,7 +228,12 @@ export default function WeeklyDraftPlanner({
 
       <div className="flex flex-col gap-4">
         {reels.length > 0 && (
-          <ReelsTable reels={reels} disabled={isPublished || isPending} reelCount={reels.length} />
+          <ReelsTable
+            reels={reels}
+            disabled={isPublished || isPending}
+            reelCount={reels.length}
+            brands={creatorBrands}
+          />
         )}
 
         {reels.length === 0 && isPublished && (
@@ -241,6 +253,7 @@ export default function WeeklyDraftPlanner({
             rdIdeas={rdIdeas}
             ideas={ideas}
             creators={creators}
+            brands={creatorBrands}
           />
         )}
       </div>
@@ -256,6 +269,7 @@ function AddReelFlow({
   rdIdeas,
   ideas,
   creators,
+  brands,
 }: {
   selectedCreatorId: string;
   weekStartDate: string;
@@ -264,6 +278,7 @@ function AddReelFlow({
   rdIdeas: RdIdea[];
   ideas: Idea[];
   creators: Creator[];
+  brands: CreatorBrand[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -293,7 +308,7 @@ function AddReelFlow({
   }, [stage, source, fields, selectedCreatorId, weekStartDate]);
 
   function pickFromLibrary(item: LibraryItem, itemSource: "rd" | "ideas") {
-    setFields(toReelDraftFields(item));
+    setFields(toReelDraftFields(item, brands));
     setSource(itemSource);
     setStage("confirm");
   }
@@ -389,6 +404,7 @@ function AddReelFlow({
           title={stage === "pick-rd" ? "Add from R&D" : "Add from Ideas"}
           items={stage === "pick-rd" ? rdIdeas : ideas}
           creators={creators}
+          brands={brands}
           defaultCreatorId={selectedCreatorId}
           onBack={() => setStage("menu")}
           onClose={() => setStage(null)}
@@ -402,6 +418,7 @@ function AddReelFlow({
             fields={fields}
             onChange={setFields}
             disabled={isPending}
+            brands={brands}
             footer={
               <div className="flex flex-col gap-2">
                 <div className="flex gap-3">
@@ -442,10 +459,12 @@ function LibraryPickerModal({
   onBack,
   onClose,
   onPick,
+  brands,
 }: {
   title: string;
   items: LibraryItem[];
   creators: Creator[];
+  brands: CreatorBrand[];
   defaultCreatorId: string;
   onBack: () => void;
   onClose: () => void;
@@ -466,6 +485,7 @@ function LibraryPickerModal({
   });
 
   const creatorNameById = new Map(creators.map((c) => [c.id, c.name]));
+  const brandNameById = new Map(brands.map((b) => [b.id, b.name]));
 
   return (
     <Modal title={title} onClose={onClose}>
@@ -519,7 +539,12 @@ function LibraryPickerModal({
                   onClick={() => onPick(item)}
                   className="cursor-pointer border-t border-border hover:bg-surface-raised"
                 >
-                  <td className="px-3 py-2 font-medium">{item.name}</td>
+                  <td className="px-3 py-2 font-medium">
+                    {item.name}
+                    {item.brand_id && brandNameById.has(item.brand_id) && (
+                      <BrandTag name={brandNameById.get(item.brand_id)!} className="ml-2" />
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-muted">{item.vertical || "—"}</td>
                   <td className="px-3 py-2 text-muted">
                     {item.suitable_creator_ids.length > 0
@@ -551,10 +576,12 @@ function ReelsTable({
   reels,
   disabled,
   reelCount,
+  brands,
 }: {
   reels: Reel[];
   disabled: boolean;
   reelCount: number;
+  brands: CreatorBrand[];
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -579,7 +606,10 @@ function ReelsTable({
                   onClick={() => setExpandedId(isExpanded ? null : reel.id)}
                   className="cursor-pointer border-t border-border hover:bg-surface-raised"
                 >
-                  <td className="px-4 py-3 font-medium">{reel.name}</td>
+                  <td className="px-4 py-3 font-medium">
+                    {reel.name}
+                    {reel.brand?.name && <BrandTag name={reel.brand.name} className="ml-2" />}
+                  </td>
                   <td className="px-4 py-3 text-muted">{reel.vertical}</td>
                   <td className="px-4 py-3 text-muted">{reel.outfit}</td>
                   <td className="px-4 py-3 text-muted">{reel.location}</td>
@@ -602,7 +632,7 @@ function ReelsTable({
                 {isExpanded && (
                   <tr className="border-t border-border">
                     <td colSpan={5} className="bg-background p-4">
-                      <ReelCard reel={reel} disabled={disabled} reelCount={reelCount} />
+                      <ReelCard reel={reel} disabled={disabled} reelCount={reelCount} brands={brands} />
                     </td>
                   </tr>
                 )}
@@ -619,10 +649,12 @@ function ReelCard({
   reel,
   disabled,
   reelCount,
+  brands,
 }: {
   reel: Reel;
   disabled: boolean;
   reelCount: number;
+  brands: CreatorBrand[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -640,12 +672,13 @@ function ReelCard({
     editing_notes: reel.editing_notes,
     posting_notes: reel.posting_notes,
     vertical: reel.vertical,
+    brand_id: reel.brand_id,
   });
 
-  function save() {
+  function save(latest?: ReelDraftFields) {
     startTransition(async () => {
       try {
-        await updateDraftReel(reel.id, fields);
+        await updateDraftReel(reel.id, latest ?? fields);
         setError(null);
         router.refresh();
       } catch (err) {
@@ -686,6 +719,7 @@ function ReelCard({
       onChange={setFields}
       onBlurField={save}
       disabled={disabled || isPending}
+      brands={brands}
       footer={
         <div className="flex flex-col gap-2">
           {!disabled && (

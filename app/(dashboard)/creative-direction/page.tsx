@@ -1,4 +1,4 @@
-import { getCreators, getContentWeek, getReelsForWeek, getCreatorPlan, getRdIdeas, getIdeas } from "@/lib/queries";
+import { getCreators, getContentWeek, getReelsForWeek, getCreatorPlan, getRdIdeas, getIdeas, getBrands } from "@/lib/queries";
 import { getNextWeekStart } from "@/lib/weeks";
 import WeeklyDraftPlanner from "@/components/creative-direction/WeeklyDraftPlanner";
 
@@ -12,11 +12,12 @@ export default async function CreativeDirectionReelPlannerPage({
   const creatorId = params.creatorId ?? allCreators[0]?.id ?? null;
   const weekStartDate = params.week ?? getNextWeekStart();
 
-  const [contentWeek, creatorPlan, rdIdeas, ideas] = await Promise.all([
+  const [contentWeek, creatorPlan, rdIdeas, ideas, brands] = await Promise.all([
     creatorId ? getContentWeek(creatorId, weekStartDate) : null,
     creatorId ? getCreatorPlan(creatorId) : null,
     getRdIdeas(),
     getIdeas(),
+    getBrands(),
   ]);
   const reels = contentWeek ? await getReelsForWeek(contentWeek.id) : [];
 
@@ -30,6 +31,7 @@ export default async function CreativeDirectionReelPlannerPage({
       rdIdeas={rdIdeas}
       ideas={ideas}
       creators={allCreators}
+      brands={brands}
     />
   );
 }

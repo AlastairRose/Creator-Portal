@@ -27,6 +27,7 @@ function normalizeRdIdeaFields(fields: RdIdeaFields) {
     posting_notes: fields.posting_notes?.trim() || null,
     vertical: fields.vertical?.trim() || null,
     suitable_creator_ids: fields.suitable_creator_ids,
+    brand_id: fields.brand_id || null,
   };
 }
 
@@ -62,9 +63,16 @@ export async function deleteRdIdea(id: string) {
 // only partially filled in.
 export async function pushRdIdeaToWeek(fields: ReelDraftFields, creatorId: string, weekStartDate: string) {
   await requireStaff();
+  // Only keep the idea's brand if it's one of this creator's pages.
+  let brandId: string | null = null;
+  if (fields.brand_id) {
+    const supabase = await createClient();
+    const { data } = await supabase.from("creator_brands").select("creator_id").eq("id", fields.brand_id).maybeSingle();
+    if (data?.creator_id === creatorId) brandId = fields.brand_id;
+  }
   const weekId = await ensureDraftWeek(creatorId, weekStartDate);
   const reels = await getReelsForWeek(weekId);
-  await createDraftReelLenient(weekId, creatorId, fields, reels.length);
+  await createDraftReelLenient(weekId, creatorId, { ...fields, brand_id: brandId }, reels.length);
 }
 
 // Copies an idea as a new version ("Beach walk" -> "(v2)"), so variations can
@@ -73,7 +81,7 @@ export async function duplicateRdIdea(id: string): Promise<{ error: string | nul
   try {
     const profile = await requireStaff();
     const supabase = await createClient();
-    const { data: original, error: readError } = await supabase.from("rd_ideas").select("name, idea, inspo_link, required_shots, hook, outfit, location, filming_style, editing_notes, posting_notes, vertical, suitable_creator_ids").eq("id", id).single();
+    const { data: original, error: readError } = await supabase.from("rd_ideas").select("name, idea, inspo_link, required_shots, hook, outfit, location, filming_style, editing_notes, posting_notes, vertical, suitable_creator_ids, brand_id").eq("id", id).single();
     if (readError || !original) return { error: readError?.message ?? "Idea not found." };
     const { data: similar } = await supabase
       .from("rd_ideas")

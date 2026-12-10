@@ -30,6 +30,7 @@ export async function saveReelToRdIdeas(fields: ReelDraftFields, suitableCreator
   const { error } = await supabase.from("rd_ideas").insert({
     added_by: profile.id,
     suitable_creator_ids: [suitableCreatorId],
+    brand_id: fields.brand_id || null,
     ...toLibraryFields(fields),
   });
   if (error) throw new Error(error.message);

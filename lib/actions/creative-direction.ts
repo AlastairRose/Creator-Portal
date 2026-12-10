@@ -48,6 +48,9 @@ export type ReelDraftFields = {
   editing_notes: string | null;
   posting_notes: string | null;
   vertical: string | null;
+  // Which of the creator's brands (pages) this reel is for. Optional so the
+  // Ideas library, which has no brands, can share this shape.
+  brand_id?: string | null;
 };
 
 // `requireAll` gates the "every field required" rule — that only applies to
@@ -76,6 +79,7 @@ function normalizeReelFields(fields: ReelDraftFields, requireAll: boolean) {
     editing_notes: fields.editing_notes?.trim() || null,
     posting_notes: fields.posting_notes?.trim() || null,
     vertical: fields.vertical?.trim() || null,
+    ...(fields.brand_id !== undefined ? { brand_id: fields.brand_id || null } : {}),
   };
 }
 
@@ -230,7 +234,8 @@ async function moveWeek(contentWeekId: string, targetCreatorId: string): Promise
     }
   }
 
-  // Moved reels go after any the target week already has.
+  // Moved reels go after any the target week already has. Their brand tag is
+  // cleared, since brands belong to the creator they came from.
   const { data: lastTargetReel } = await supabase
     .from("reels")
     .select("sort_order")
@@ -243,7 +248,7 @@ async function moveWeek(contentWeekId: string, targetCreatorId: string): Promise
   if (offset === 0) {
     const { error } = await supabase
       .from("reels")
-      .update({ content_week_id: targetWeekId, creator_id: targetCreatorId })
+      .update({ content_week_id: targetWeekId, creator_id: targetCreatorId, brand_id: null })
       .eq("content_week_id", contentWeekId);
     if (error) throw new Error(error.message);
   } else {
@@ -255,7 +260,7 @@ async function moveWeek(contentWeekId: string, targetCreatorId: string): Promise
     for (const reel of reels ?? []) {
       const { error } = await supabase
         .from("reels")
-        .update({ content_week_id: targetWeekId, creator_id: targetCreatorId, sort_order: reel.sort_order + offset })
+        .update({ content_week_id: targetWeekId, creator_id: targetCreatorId, brand_id: null, sort_order: reel.sort_order + offset })
         .eq("id", reel.id);
       if (error) throw new Error(error.message);
     }
@@ -409,7 +414,7 @@ export type UnfinishedReel = {
 };
 
 const REEL_CONTENT_COLUMNS =
-  "name, idea, inspo_link, required_shots, hook, outfit, location, filming_style, editing_notes, posting_notes, vertical";
+  "name, idea, inspo_link, required_shots, hook, outfit, location, filming_style, editing_notes, posting_notes, vertical, brand_id";
 
 // Reels from her earlier published weeks that were never filmed (still
 // "planned", or marked "unable to record") and haven't been carried over yet.

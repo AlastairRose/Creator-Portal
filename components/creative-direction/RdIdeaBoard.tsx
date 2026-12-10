@@ -14,7 +14,8 @@ import { getNextWeekStart } from "@/lib/weeks";
 import WeekPicker from "@/components/shared/WeekPicker";
 import ReelFieldsForm from "@/components/shared/ReelFieldsForm";
 import type { ReelDraftFields } from "@/lib/actions/creative-direction";
-import type { Creator, RdIdea } from "@/lib/types";
+import type { Creator, CreatorBrand, RdIdea } from "@/lib/types";
+import BrandTag from "@/components/shared/BrandTag";
 
 function toReelDraftFields(fields: RdIdeaFields): ReelDraftFields {
   return {
@@ -29,6 +30,7 @@ function toReelDraftFields(fields: RdIdeaFields): ReelDraftFields {
     editing_notes: fields.editing_notes,
     posting_notes: fields.posting_notes,
     vertical: fields.vertical,
+    brand_id: fields.brand_id ?? null,
   };
 }
 
@@ -45,14 +47,24 @@ const EMPTY_FIELDS: RdIdeaFields = {
   posting_notes: null,
   vertical: null,
   suitable_creator_ids: [],
+  brand_id: null,
 };
 
-export default function RdIdeaBoard({ ideas, creators }: { ideas: RdIdea[]; creators: Creator[] }) {
+export default function RdIdeaBoard({
+  ideas,
+  creators,
+  brands,
+}: {
+  ideas: RdIdea[];
+  creators: Creator[];
+  brands: CreatorBrand[];
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [newFields, setNewFields] = useState<RdIdeaFields>(EMPTY_FIELDS);
   const [filterVertical, setFilterVertical] = useState("");
   const [filterCreatorId, setFilterCreatorId] = useState("");
+  const [filterBrandId, setFilterBrandId] = useState("");
 
   function handleAdd() {
     if (!newFields.name.trim()) return;
@@ -64,6 +76,10 @@ export default function RdIdeaBoard({ ideas, creators }: { ideas: RdIdea[]; crea
   }
 
   const creatorNameById = new Map(creators.map((c) => [c.id, c.name]));
+  const brandById = new Map(brands.map((b) => [b.id, b]));
+  const brandGroups = creators
+    .map((c) => ({ creator: c, brands: brands.filter((b) => b.creator_id === c.id && !b.archived) }))
+    .filter((g) => g.brands.length > 0);
 
   const verticals = useMemo(
     () =>
@@ -74,6 +90,8 @@ export default function RdIdeaBoard({ ideas, creators }: { ideas: RdIdea[]; crea
   const filteredIdeas = ideas.filter((idea) => {
     if (filterVertical && idea.vertical !== filterVertical) return false;
     if (filterCreatorId && !idea.suitable_creator_ids.includes(filterCreatorId)) return false;
+    if (filterBrandId === "none" && idea.brand_id) return false;
+    if (filterBrandId && filterBrandId !== "none" && idea.brand_id !== filterBrandId) return false;
     return true;
   });
 
@@ -81,7 +99,13 @@ export default function RdIdeaBoard({ ideas, creators }: { ideas: RdIdea[]; crea
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
         <h2 className="text-sm font-semibold">Save a new idea</h2>
-        <SuitableCreatorsForm fields={newFields} onChange={setNewFields} creators={creators} disabled={isPending}>
+        <SuitableCreatorsForm
+          fields={newFields}
+          onChange={setNewFields}
+          creators={creators}
+          brands={brands}
+          disabled={isPending}
+        >
           <button
             type="button"
             disabled={isPending || !newFields.name.trim()}
@@ -125,12 +149,35 @@ export default function RdIdeaBoard({ ideas, creators }: { ideas: RdIdea[]; crea
               ))}
             </select>
           </div>
-          {(filterVertical || filterCreatorId) && (
+          {brandGroups.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-muted">Filter by brand</label>
+              <select
+                value={filterBrandId}
+                onChange={(e) => setFilterBrandId(e.target.value)}
+                className="rounded-md border border-border bg-surface-raised px-3 py-2 text-sm outline-none focus:border-accent"
+              >
+                <option value="">All brands</option>
+                <option value="none">No brand</option>
+                {brandGroups.map((g) => (
+                  <optgroup key={g.creator.id} label={g.creator.name}>
+                    {g.brands.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        @{b.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+          )}
+          {(filterVertical || filterCreatorId || filterBrandId) && (
             <button
               type="button"
               onClick={() => {
                 setFilterVertical("");
                 setFilterCreatorId("");
+                setFilterBrandId("");
               }}
               className="text-xs text-muted hover:text-foreground"
             >
@@ -153,7 +200,14 @@ export default function RdIdeaBoard({ ideas, creators }: { ideas: RdIdea[]; crea
             </thead>
             <tbody>
               {filteredIdeas.map((idea) => (
-                <IdeaRow key={idea.id} idea={idea} creators={creators} creatorNameById={creatorNameById} />
+                <IdeaRow
+                  key={idea.id}
+                  idea={idea}
+                  creators={creators}
+                  brands={brands}
+                  creatorNameById={creatorNameById}
+                  brandName={idea.brand_id ? brandById.get(idea.brand_id)?.name ?? null : null}
+                />
               ))}
               {filteredIdeas.length === 0 && (
                 <tr>
@@ -173,11 +227,15 @@ export default function RdIdeaBoard({ ideas, creators }: { ideas: RdIdea[]; crea
 function IdeaRow({
   idea,
   creators,
+  brands,
   creatorNameById,
+  brandName,
 }: {
   idea: RdIdea;
   creators: Creator[];
+  brands: CreatorBrand[];
   creatorNameById: Map<string, string>;
+  brandName: string | null;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -197,8 +255,12 @@ function IdeaRow({
     posting_notes: idea.posting_notes,
     vertical: idea.vertical,
     suitable_creator_ids: idea.suitable_creator_ids,
+    brand_id: idea.brand_id,
   });
-  const [pushCreatorId, setPushCreatorId] = useState(idea.suitable_creator_ids[0] ?? creators[0]?.id ?? "");
+  const brandCreatorId = brands.find((b) => b.id === idea.brand_id)?.creator_id;
+  const [pushCreatorId, setPushCreatorId] = useState(
+    brandCreatorId ?? idea.suitable_creator_ids[0] ?? creators[0]?.id ?? ""
+  );
   const [pushWeek, setPushWeek] = useState(getNextWeekStart());
   const [pushError, setPushError] = useState<string | null>(null);
   const [pushed, setPushed] = useState(false);
@@ -247,7 +309,10 @@ function IdeaRow({
         onClick={() => setExpanded(!expanded)}
         className="cursor-pointer border-t border-border hover:bg-surface-raised"
       >
-        <td className="px-4 py-3 font-medium">{idea.name}</td>
+        <td className="px-4 py-3 font-medium">
+          {idea.name}
+          {brandName && <BrandTag name={brandName} className="ml-2" />}
+        </td>
         <td className="px-4 py-3 text-muted">{idea.vertical || "—"}</td>
         <td className="px-4 py-3 text-muted">{idea.outfit || "—"}</td>
         <td className="px-4 py-3 text-muted">{idea.location || "—"}</td>
@@ -299,7 +364,13 @@ function IdeaRow({
         <tr className="border-t border-border">
           <td colSpan={6} className="bg-background p-4">
             {editing ? (
-              <SuitableCreatorsForm fields={fields} onChange={setFields} creators={creators} disabled={isPending}>
+              <SuitableCreatorsForm
+                fields={fields}
+                onChange={setFields}
+                creators={creators}
+                brands={brands}
+                disabled={isPending}
+              >
                 <div className="flex gap-3">
                   <button
                     type="button"
@@ -417,12 +488,14 @@ function SuitableCreatorsForm({
   fields,
   onChange,
   creators,
+  brands,
   disabled,
   children,
 }: {
   fields: RdIdeaFields;
   onChange: (fields: RdIdeaFields) => void;
   creators: Creator[];
+  brands: CreatorBrand[];
   disabled?: boolean;
   children?: React.ReactNode;
 }) {
@@ -438,8 +511,18 @@ function SuitableCreatorsForm({
   return (
     <ReelFieldsForm
       fields={fields}
-      onChange={(next) => onChange({ ...fields, ...next })}
+      onChange={(next) => {
+        // Picking a brand also ticks the creator it belongs to.
+        const brandCreator = brands.find((b) => b.id === next.brand_id)?.creator_id;
+        const suitable =
+          brandCreator && !fields.suitable_creator_ids.includes(brandCreator)
+            ? [...fields.suitable_creator_ids, brandCreator]
+            : fields.suitable_creator_ids;
+        onChange({ ...fields, ...next, suitable_creator_ids: suitable });
+      }}
       disabled={disabled ?? false}
+      brands={brands}
+      brandCreators={creators}
       footer={
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">

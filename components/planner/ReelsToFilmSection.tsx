@@ -15,6 +15,7 @@ import type { Reel, ReelStatus } from "@/lib/types";
 import { createWeekDriveFolder, type ReelDraftFields } from "@/lib/actions/creative-direction";
 import Modal from "@/components/shared/Modal";
 import ReelFieldsForm from "@/components/shared/ReelFieldsForm";
+import BrandTag from "@/components/shared/BrandTag";
 import DriveUploadButton from "@/components/shared/DriveUploadButton";
 
 const EMPTY_OWN_IDEA_FIELDS: ReelDraftFields = {
@@ -435,6 +436,7 @@ function ReelRow({
           >
             {reel.name}
           </button>
+          {reel.brand?.name && <BrandTag name={reel.brand.name} className="ml-2" />}
         </td>
         <td className="px-4 py-3 text-muted">{reel.vertical}</td>
         <td className="px-4 py-3">

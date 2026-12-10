@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import type { ReelDraftFields } from "@/lib/actions/creative-direction";
+import type { Creator, CreatorBrand } from "@/lib/types";
+import BrandLibraryPicker from "@/components/shared/BrandLibraryPicker";
 
 const textFieldClass =
   "w-full rounded-md border border-border bg-surface-raised px-3 py-2 text-sm outline-none focus:border-accent disabled:opacity-70";
@@ -15,25 +17,73 @@ export default function ReelFieldsForm({
   onBlurField,
   disabled,
   footer,
+  brands,
+  brandCreators,
 }: {
   fields: ReelDraftFields;
   onChange: (fields: ReelDraftFields) => void;
-  onBlurField?: () => void;
+  // Called when a field is left (save-on-blur). Library picks and brand
+  // changes pass the updated fields, since state hasn't caught up yet.
+  onBlurField?: (latest?: ReelDraftFields) => void;
   disabled: boolean;
   footer?: React.ReactNode;
+  // Staff-only: the brands this reel could be for. When given (and not
+  // empty) a Brand picker shows, and the Hook / Editing notes fields can pull
+  // from that brand's Hook and Music libraries.
+  brands?: CreatorBrand[];
+  // When brands from several creators are offered (R&D), group them by name.
+  brandCreators?: Creator[];
 }) {
+  const [picker, setPicker] = useState<"hooks" | "music" | null>(null);
+  const blur = () => onBlurField?.();
+
   function set<K extends keyof ReelDraftFields>(key: K, value: ReelDraftFields[K]) {
     onChange({ ...fields, [key]: value });
+  }
+
+  const brandOptions = (brands ?? []).filter((b) => !b.archived || b.id === fields.brand_id);
+  const brandId = fields.brand_id ?? null;
+  const canPick = Boolean(brandId) && !disabled;
+
+  function libraryButton(mode: "hooks" | "music", label: string) {
+    if (!brands || brands.length === 0) return null;
+    return (
+      <button
+        type="button"
+        disabled={!canPick}
+        title={brandId ? undefined : "Pick a brand first"}
+        onClick={() => setPicker(picker === mode ? null : mode)}
+        className="text-[11px] font-medium text-accent hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
+      >
+        {label}
+      </button>
+    );
   }
 
   return (
     <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
       <div className="grid grid-cols-2 gap-4">
+        {brands && brands.length > 0 && (
+          <Field label="Brand / page" span={2}>
+            <BrandSelect
+              brands={brandOptions}
+              creators={brandCreators}
+              value={brandId}
+              onChange={(v) => {
+                setPicker(null);
+                const next = { ...fields, brand_id: v };
+                onChange(next);
+                onBlurField?.(next);
+              }}
+              disabled={disabled}
+            />
+          </Field>
+        )}
         <Field label="Name" span={2}>
           <input
             value={fields.name}
             onChange={(e) => set("name", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             placeholder="Short label shown when sharing a summary"
             className={textFieldClass}
@@ -43,7 +93,7 @@ export default function ReelFieldsForm({
           <input
             value={fields.idea}
             onChange={(e) => set("idea", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             placeholder="Overall idea explained clearly"
             className={textFieldClass}
@@ -53,7 +103,7 @@ export default function ReelFieldsForm({
           <input
             value={fields.inspo_link ?? ""}
             onChange={(e) => set("inspo_link", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             placeholder="Link to a similar reel"
             className={textFieldClass}
@@ -63,18 +113,18 @@ export default function ReelFieldsForm({
           <textarea
             value={fields.required_shots ?? ""}
             onChange={(e) => set("required_shots", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             rows={3}
             placeholder={"All required shots go here eg.\nShot 1 - ...\nShot 2 - ...\nShot 3 - ..."}
             className={textFieldClass}
           />
         </Field>
-        <Field label="Hook (first 1-3 seconds)">
+        <Field label="Hook (first 1-3 seconds)" action={libraryButton("hooks", "From hook library")}>
           <input
             value={fields.hook ?? ""}
             onChange={(e) => set("hook", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             className={textFieldClass}
           />
@@ -83,7 +133,7 @@ export default function ReelFieldsForm({
           <input
             value={fields.outfit ?? ""}
             onChange={(e) => set("outfit", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             className={textFieldClass}
           />
@@ -92,7 +142,7 @@ export default function ReelFieldsForm({
           <LocationField
             value={fields.location}
             onChange={(v) => set("location", v)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
           />
         </Field>
@@ -100,7 +150,7 @@ export default function ReelFieldsForm({
           <input
             value={fields.filming_style ?? ""}
             onChange={(e) => set("filming_style", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             className={textFieldClass}
           />
@@ -109,17 +159,31 @@ export default function ReelFieldsForm({
           <input
             value={fields.vertical ?? ""}
             onChange={(e) => set("vertical", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             placeholder="e.g. Skit, Snapchat, Fundamental, Talking Head etc."
             className={textFieldClass}
           />
         </Field>
-        <Field label="Editing notes" span={2}>
+        {picker === "hooks" && brandId && (
+          <div className="col-span-2">
+            <BrandLibraryPicker
+              brandId={brandId}
+              mode="hooks"
+              onPick={(text) => {
+                const next = { ...fields, hook: text };
+                onChange(next);
+                onBlurField?.(next);
+              }}
+              onClose={() => setPicker(null)}
+            />
+          </div>
+        )}
+        <Field label="Editing notes" span={2} action={libraryButton("music", "Add music from library")}>
           <textarea
             value={fields.editing_notes ?? ""}
             onChange={(e) => set("editing_notes", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             rows={2}
             placeholder={
@@ -127,12 +191,25 @@ export default function ReelFieldsForm({
             }
             className={textFieldClass}
           />
+          {picker === "music" && brandId && (
+            <BrandLibraryPicker
+              brandId={brandId}
+              mode="music"
+              onPick={(text) => {
+                const existing = fields.editing_notes?.trim();
+                const next = { ...fields, editing_notes: existing ? `${existing}\n${text}` : text };
+                onChange(next);
+                onBlurField?.(next);
+              }}
+              onClose={() => setPicker(null)}
+            />
+          )}
         </Field>
         <Field label="Posting notes" span={2}>
           <textarea
             value={fields.posting_notes ?? ""}
             onChange={(e) => set("posting_notes", e.target.value)}
-            onBlur={onBlurField}
+            onBlur={blur}
             disabled={disabled}
             rows={2}
             placeholder="E.g. Caption to be used or # to be used or tracker marker to be used"
@@ -222,18 +299,72 @@ function LocationField({
   );
 }
 
+function BrandSelect({
+  brands,
+  creators,
+  value,
+  onChange,
+  onBlur,
+  disabled,
+}: {
+  brands: CreatorBrand[];
+  creators?: Creator[];
+  value: string | null;
+  onChange: (value: string | null) => void;
+  onBlur?: () => void;
+  disabled: boolean;
+}) {
+  const groups = creators
+    ? creators
+        .map((c) => ({ creator: c, brands: brands.filter((b) => b.creator_id === c.id) }))
+        .filter((g) => g.brands.length > 0)
+    : null;
+
+  return (
+    <select
+      value={value ?? ""}
+      onChange={(e) => onChange(e.target.value || null)}
+      onBlur={onBlur}
+      disabled={disabled}
+      className={textFieldClass}
+    >
+      <option value="">{groups ? "No specific brand" : "Not set"}</option>
+      {groups
+        ? groups.map((g) => (
+            <optgroup key={g.creator.id} label={g.creator.name}>
+              {g.brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  @{b.name}
+                </option>
+              ))}
+            </optgroup>
+          ))
+        : brands.map((b) => (
+            <option key={b.id} value={b.id}>
+              @{b.name}
+            </option>
+          ))}
+    </select>
+  );
+}
+
 function Field({
   label,
   span = 1,
+  action,
   children,
 }: {
   label: string;
   span?: 1 | 2;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div className={`flex flex-col gap-1.5 ${span === 2 ? "col-span-2" : ""}`}>
-      <label className="text-xs font-medium text-muted">{label}</label>
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-xs font-medium text-muted">{label}</label>
+        {action}
+      </div>
       {children}
     </div>
   );
