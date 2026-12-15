@@ -3,6 +3,7 @@ import { uploadChatScreenshot } from "@/lib/storage";
 import { defaultDueBy } from "@/lib/customs";
 import { notifyCreator } from "@/lib/push";
 import { formatDateUK } from "@/lib/format";
+import { announceNewCustom } from "@/lib/custom-discord-alerts";
 
 // Server-only. Logs a new outstanding custom for one creator - shared by the
 // public intake link (lib/actions/intake.ts) and the Chatter Portal's
@@ -92,6 +93,9 @@ export async function createCustomRequest(input: {
     body: `You have a new custom request, due ${formatDateUK(defaultDueBy(requestedAt))}.`,
     url: "/planner",
   });
+
+  // Tells the team in Discord, so a manager makes sure she knows.
+  await announceNewCustom(inserted.id);
 
   return { id: inserted.id };
 }
