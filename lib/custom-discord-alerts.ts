@@ -8,9 +8,10 @@ import { discordSafe } from "@/lib/discord";
 // the alert once she's been told. Until then, a follow-up is posted every 12
 // hours while the custom is still outstanding.
 //
-// Uses the same channel webhook as the video call alerts. A webhook can read
-// back the messages it posted (including their reactions), so no Discord
-// bot is needed to see the tick.
+// Posts to its own channel (🎁custom-alerts) through that channel's webhook,
+// set in Vercel as DISCORD_CUSTOM_ALERTS_WEBHOOK_URL. A webhook can read back
+// the messages it posted, including their reactions, so no Discord bot is
+// needed to see the tick.
 
 const CHAT_TEAM_TIME_ZONE = "Asia/Manila";
 const REMINDER_EVERY_MS = 12 * 60 * 60 * 1000;
@@ -19,7 +20,7 @@ const TICKS = new Set(["✅", "✔️", "✔", "☑️", "☑"]);
 type Webhook = { id: string; token: string };
 
 function webhook(): Webhook | null {
-  const url = process.env.DISCORD_VIDEO_CALL_WEBHOOK_URL;
+  const url = process.env.DISCORD_CUSTOM_ALERTS_WEBHOOK_URL;
   const m = url?.match(/\/webhooks\/(\d+)\/([^/?]+)/);
   return m ? { id: m[1], token: m[2] } : null;
 }
@@ -31,7 +32,7 @@ function webhookUrl(w: Webhook, path = "") {
 async function post(content: string): Promise<{ id: string; channel_id: string } | null> {
   const w = webhook();
   if (!w) {
-    console.warn("Discord isn't set up (no DISCORD_VIDEO_CALL_WEBHOOK_URL) - skipping custom alert.");
+    console.warn("Discord isn't set up (no DISCORD_CUSTOM_ALERTS_WEBHOOK_URL) - skipping custom alert.");
     return null;
   }
   const res = await fetch(webhookUrl(w, "?wait=true"), {
@@ -52,11 +53,14 @@ async function post(content: string): Promise<{ id: string; channel_id: string }
   return { id: msg.id, channel_id: msg.channel_id };
 }
 
-// null = couldn't check (Discord down, message deleted…), so try again later.
-async function hasTick(messageId: string): Promise<boolean | null> {
+// true/false = ticked or not. "gone" = the message was deleted, or was posted
+// by a different webhook so can't be read. null = couldn't check right now.
+async function hasTick(messageId: string): Promise<boolean | "gone" | null> {
   const w = webhook();
   if (!w) return null;
-  const res = await fetch(webhookUrl(w, `/messages/${messageId}`), { signal: AbortSignal.timeout(8000) });
+  const res = await fetch(webhookUrl(w, `/messages/${messageId}`), { signal: AbortSignal.timeout(8000) }).catch(() => null);
+  if (!res) return null;
+  if (res.status === 404) return "gone";
   if (!res.ok) return null;
   const msg = (await res.json()) as { reactions?: { emoji?: { name?: string | null } }[] };
   return (msg.reactions ?? []).some((r) => TICKS.has(r.emoji?.name ?? ""));
@@ -174,7 +178,8 @@ export async function sendCustomAlertReminders(admin: SupabaseClient): Promise<{
 
     const onAlert = await hasTick(a.message_id as string);
     const onReminder = a.last_reminder_message_id ? await hasTick(a.last_reminder_message_id as string) : false;
-    if (onAlert || onReminder) {
+    // Deleted alert: someone has dealt with it, so stop chasing.
+    if (onAlert === true || onReminder === true || onAlert === "gone") {
       await admin
         .from("custom_discord_alerts")
         .update({ acknowledged_at: new Date().toISOString() })
